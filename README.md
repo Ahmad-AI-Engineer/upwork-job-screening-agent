@@ -1,0 +1,172 @@
+# Upwork Job Agent
+
+Decides whether a new Upwork job in the Odoo "New" stage is worth applying to.
+
+```
+Odoo cron (job in "New" stage) -> POST /evaluate
+   -> find similar past rejected jobs in Hive Mind (agent memory)
+   -> LLM (LangChain) decides: accepted / rejected + confidence 1-5 + reason
+   -> rejected: lead moves to "Rejected" in Odoo
+      accepted: lead stays in "New" with the confidence score
+```
+
+One-time setup step: the existing rejected jobs are loaded from Odoo into
+Hive Mind, so the agent has past examples to compare against.
+
+This is a separate project. It does not change the existing poller
+(`upwork-bd-agent-ui`).
+
+## Layout
+
+| Path | Purpose |
+|---|---|
+| `app/main.py` | FastAPI app: `POST /evaluate`, `GET /health` |
+| `app/agent.py` | Builds the prompt and asks the LLM for a decision |
+| `app/models.py` | `Job`, `PastJob` and `Decision` (the JSON returned to Odoo) |
+| `app/memory.py` | Saves jobs to and searches Hive Mind, limited to the `upwork-job` tag |
+| `app/hivemind.py` | Hive Mind MCP connection and OAuth (PKCE) sign-in |
+| `app/reasons.py` | Plain-English text for the poller's R1-R21 rejection rules |
+| `app/rejected_jobs.py` | Reads exported rejected jobs (JSON or CSV) |
+| `app/config.py` | Settings read from `.env` |
+| `prompts/system_prompt.md` | The agent's instructions; replace this file to change the prompt |
+| `scripts/try_agent.py` | Runs the agent on three sample jobs (calls the LLM) |
+| `scripts/hivemind_check.py` | Signs in to Hive Mind and lists its tools (writes nothing) |
+| `scripts/load_rejected_jobs.py` | One-time load of rejected jobs into Hive Mind (resumable) |
+| `tests/` | Offline tests; no LLM or network calls |
+
+Hive Mind is a personal memory bank. Jobs are saved with the `upwork-job` tag and
+searches use only that tag, so the agent never reads the account owner's other memories.
+
+## Setup
+
+```bash
+py -3.13 -m venv .venv
+.venv\Scripts\python -m pip install -r requirements.txt
+copy .env.example .env
+```
+
+Fill in `.env`: `OPENAI_API_KEY`, and `AGENT_API_KEY` (any long random string;
+Odoo sends it in the `X-API-Key` header).
+
+## Changing the LLM provider
+
+The agent talks to the model through LangChain over the Chat Completions API, so
+any OpenAI-compatible provider works without a code change. To move to OpenRouter,
+put this in `.env`:
+
+```bash
+LLM_BASE_URL=https://openrouter.ai/api/v1
+OPENROUTER_API_KEY=sk-or-...
+AGENT_MODEL=openai/gpt-5.5        # or any model OpenRouter lists
+```
+
+Two settings matter when the new model is not an OpenAI reasoning model:
+leave `AGENT_EFFORT` empty (it has no reasoning setting to send), and set
+`AGENT_STRUCTURED_METHOD=function_calling` if it cannot follow a JSON schema.
+Run `scripts\try_agent.py` after switching to confirm decisions still look right.
+
+## Run
+
+```bash
+.venv\Scripts\python -m pytest -q                     # offline tests
+.venv\Scripts\python -m uvicorn app.main:app --port 8000
+.venv\Scripts\python scripts\hivemind_check.py        # first run opens a Zoho sign-in
+```
+
+Load rejected jobs (CSV/JSON columns: `job_id, title, description, flag_reasons, rejected_by`):
+
+```bash
+.venv\Scripts\python scripts\load_rejected_jobs.py rejected.csv --dry-run   # preview, saves nothing
+.venv\Scripts\python scripts\load_rejected_jobs.py rejected.csv --limit 5   # small trial
+.venv\Scripts\python scripts\load_rejected_jobs.py rejected.csv             # everything; safe to re-run
+```
+
+## Docker
+
+Sign in to Hive Mind once on a machine with a browser (`scripts\hivemind_check.py`),
+then copy `.secrets/` to the server next to `docker-compose.yml`.
+
+```bash
+docker compose up -d --build
+```
+
+The port binds to `127.0.0.1` by default; set `AGENT_BIND=0.0.0.0` in the shell to
+expose it, ideally behind HTTPS.
+
+## Database
+
+Postgres holds the rejected jobs and the work-type classification of each, so the
+results can be reviewed and queried rather than read out of a JSON file.
+
+```bash
+docker compose up -d db                               # starts Postgres on 127.0.0.1:5432
+.venv\Scripts\python scripts\load_to_postgres.py      # loads data; safe to re-run
+```
+
+Set `POSTGRES_PASSWORD` in `.env` before the first start — the volume keeps whatever
+password it was created with. `schema.sql` runs once, when that volume is created.
+
+| Table | Rows |
+|---|---|
+| `rejected_jobs` | every rejected job, with `rule_rejected` and `loaded_to_hivemind` flags |
+| `classifications` | the `mismatch` / `match` verdict and its reason, one row per job |
+| `classified_jobs` | view joining the two: the table to review |
+
+```sql
+SELECT classification, count(*) FROM classifications GROUP BY 1;
+
+SELECT title, classification, classification_reason
+FROM classified_jobs WHERE classification = 'match' LIMIT 20;
+```
+
+## API
+
+`POST /evaluate` with header `X-API-Key: <AGENT_API_KEY>`:
+
+```json
+{"job_id": "1020522728", "title": "AWS Cloud Infrastructure Specialist Needed", "description": "..."}
+```
+
+Response:
+
+```json
+{"job_id": "1020522728", "decision": "accepted", "confidence": 5,
+ "reason": "Long-term AWS/Terraform role that fits our DevOps services.", "similar_jobs_used": 0}
+```
+
+Errors: `401` wrong or missing key, `422` invalid body, `502` the LLM gave no
+usable answer, `503` `AGENT_API_KEY` not set on the server.
+
+## Talking to Odoo
+
+Odoo dispatches each new job to `POST /webhook/job` and does not wait: the LLM call
+takes longer than a webhook should be held open, so the verdict goes back on Odoo's
+own callback endpoint (`ODOO_UPDATE_ENDPOINT`) once it is ready.
+
+```
+Odoo  ──▶  POST /webhook/job        (202 Accepted, straight away)
+agent ──▶  POST <ODOO_UPDATE_ENDPOINT>   (the verdict, when it is ready)
+```
+
+The callback body carries the three fields Odoo fills in on the lead:
+
+```json
+{"upwork_job_id": "~01abc", "ai_decision": "rejected",
+ "ai_confidence": 5, "ai_reason": "Shopify store build, outside our services."}
+```
+
+`ai_decision` decides where the lead goes, and confidence decides how sure the
+agent had to be to send the lead there unseen:
+
+| `ai_decision` | Odoo moves the lead to | Sent when |
+|---|---|---|
+| `accept` | To Apply | accepted, confidence ≥ `ACCEPT_MIN_CONFIDENCE` (4) |
+| `rejected` | Rejected, with the reason | rejected, confidence ≥ `REJECT_MIN_CONFIDENCE` (5) |
+| `maybe` | stays in New, for a person | anything short of either |
+
+A rejected lead is never looked at again, while an accepted one still passes the
+person writing the proposal — so rejecting asks for more confidence than accepting.
+Both thresholds are settings in `.env`.
+
+If the agent fails or Odoo cannot be reached after `ODOO_MAX_RETRIES`, nothing is
+sent and the lead stays in New, which is the safe resting place.

@@ -1,0 +1,51 @@
+import json
+
+from app.intake import capture, read_jobs
+
+
+def test_reads_a_batch_under_a_wrapper_key():
+    jobs, unreadable = read_jobs({"jobs": [
+        {"upwork_job_id": "~01a", "title": "Data Engineer"},
+        {"upwork_job_id": "~01b", "title": "Power BI Developer"},
+    ]})
+    assert [j.job_id for j in jobs] == ["~01a", "~01b"]
+    assert unreadable == 0
+
+
+def test_reads_a_bare_list():
+    jobs, _ = read_jobs([{"lead_id": 7, "name": "Azure pipelines"}])
+    assert jobs[0].job_id == "7"
+    assert jobs[0].title == "Azure pipelines"
+
+
+def test_reads_one_job_sent_on_its_own():
+    jobs, _ = read_jobs({"upwork_job_id": "~01a", "title": "Data Engineer"})
+    assert len(jobs) == 1
+
+
+def test_skills_are_kept_with_the_description():
+    jobs, _ = read_jobs([{"job_id": "1", "title": "ETL", "description": "Build pipelines.",
+                          "skills": ["Python", "Azure"]}])
+    assert "Python, Azure" in jobs[0].description
+
+
+def test_counts_rows_it_cannot_read():
+    # A row with no title is no use to the agent, but losing it silently would hide
+    # a field-name mismatch, so it is counted and reported.
+    jobs, unreadable = read_jobs({"jobs": [
+        {"upwork_job_id": "~01a", "title": "Data Engineer"},
+        {"upwork_job_id": "~01b"},
+    ]})
+    assert len(jobs) == 1
+    assert unreadable == 1
+
+
+def test_an_unknown_shape_reads_as_no_jobs():
+    assert read_jobs({"unexpected": {"nested": 1}}) == ([], 0)
+    assert read_jobs("not json object") == ([], 0)
+
+
+def test_capture_writes_the_raw_body(tmp_path):
+    body = {"jobs": [{"upwork_job_id": "~01a", "title": "Data Engineer"}]}
+    path = capture(body, tmp_path)
+    assert json.loads(path.read_text(encoding="utf-8")) == body
