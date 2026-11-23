@@ -1,7 +1,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import main
+from app import graph, main
 from app.agent import AgentError
 from app.main import app, get_agent, get_memory
 from app.models import Decision, PastJob
@@ -34,6 +34,8 @@ class FakeMemory:
 @pytest.fixture
 def client(monkeypatch):
     monkeypatch.setenv("AGENT_API_KEY", KEY)
+    # Test the shipped default, whatever a developer happens to have in .env.
+    monkeypatch.setattr(main, "AGENT_REQUIRE_API_KEY", True)
     yield TestClient(app)
     app.dependency_overrides.clear()
 
@@ -75,7 +77,7 @@ def test_evaluate_rejects_missing_or_wrong_key(client, headers):
 def test_no_key_needed_while_the_check_is_switched_off(client, captured, monkeypatch):
     # Testing only: Waiz integrates first, the key goes back on for production.
     monkeypatch.setattr(main, "AGENT_REQUIRE_API_KEY", False)
-    monkeypatch.setattr(main, "send_evaluation", lambda job_id, d: None)
+    monkeypatch.setattr(graph, "send_evaluation", lambda job_id, d, ai_decision=None: None)
     use(FakeAgent(Decision(decision="accepted", confidence=5, reason="Fits.")))
     assert client.post("/webhook/job", json=BATCH).status_code == 202
 
@@ -127,7 +129,7 @@ def captured(monkeypatch, tmp_path):
 
 def test_webhook_answers_before_the_decisions_are_made(client, captured, monkeypatch):
     sent = []
-    monkeypatch.setattr(main, "send_evaluation", lambda job_id, d: sent.append(job_id))
+    monkeypatch.setattr(graph, "send_evaluation", lambda job_id, d, ai_decision=None: sent.append(job_id))
     use(FakeAgent(Decision(decision="rejected", confidence=5, reason="Shopify build.")))
 
     response = client.post("/webhook/job", json=BATCH, headers={"X-API-Key": KEY})
@@ -139,7 +141,7 @@ def test_webhook_answers_before_the_decisions_are_made(client, captured, monkeyp
 
 
 def test_webhook_reports_rows_it_could_not_read(client, captured, monkeypatch):
-    monkeypatch.setattr(main, "send_evaluation", lambda job_id, d: None)
+    monkeypatch.setattr(graph, "send_evaluation", lambda job_id, d, ai_decision=None: None)
     use(FakeAgent(Decision(decision="accepted", confidence=5, reason="Fits.")))
     body = {"jobs": [BATCH["jobs"][0], {"upwork_job_id": "~01c"}]}
 
@@ -163,23 +165,23 @@ def test_webhook_rejects_a_shape_it_cannot_read(client, captured):
 def test_webhook_swallows_an_agent_failure(client, captured, monkeypatch):
     # The caller is already gone, so a failure must not escape; the lead just
     # stays in "New" for a person.
-    monkeypatch.setattr(main, "send_evaluation", lambda job_id, d: None)
+    monkeypatch.setattr(graph, "send_evaluation", lambda job_id, d, ai_decision=None: None)
     use(FakeAgent(AgentError("model refused")))
     assert client.post("/webhook/job", json=BATCH, headers={"X-API-Key": KEY}).status_code == 202
 
 
 def test_webhook_swallows_a_failed_callback(client, captured, monkeypatch):
-    def boom(job_id, d):
+    def boom(job_id, d, ai_decision=None):
         raise OdooCallbackError("Odoo unreachable")
 
-    monkeypatch.setattr(main, "send_evaluation", boom)
+    monkeypatch.setattr(graph, "send_evaluation", boom)
     use(FakeAgent(Decision(decision="accepted", confidence=5, reason="Fits.")))
     assert client.post("/webhook/job", json=BATCH, headers={"X-API-Key": KEY}).status_code == 202
 
 
 def test_one_bad_job_does_not_stop_the_rest(client, captured, monkeypatch):
     sent = []
-    monkeypatch.setattr(main, "send_evaluation", lambda job_id, d: sent.append(job_id))
+    monkeypatch.setattr(graph, "send_evaluation", lambda job_id, d, ai_decision=None: sent.append(job_id))
 
     class FlakyAgent:
         def evaluate(self, job, similar):

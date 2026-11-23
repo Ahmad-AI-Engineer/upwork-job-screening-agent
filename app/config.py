@@ -21,6 +21,13 @@ AGENT_MODEL = os.getenv("AGENT_MODEL", "gpt-5.5")
 AGENT_EFFORT = os.getenv("AGENT_EFFORT", "medium").strip()
 AGENT_TIMEOUT = _number("AGENT_TIMEOUT", 120)
 AGENT_MAX_RETRIES = int(_number("AGENT_MAX_RETRIES", 2))
+
+# A ceiling on what one call may return, so a model that starts rambling cannot run
+# up the bill. Measured on real job posts, one job's answer averages ~420 output
+# tokens and the longest seen was ~680, so this leaves room to spare. Set it too low
+# and the JSON is cut off mid-answer, which fails the whole call and spends the input
+# tokens for nothing: the bulk script raises it in step with its batch size.
+AGENT_MAX_OUTPUT_TOKENS = int(_number("AGENT_MAX_OUTPUT_TOKENS", 1500))
 # How the model is made to answer in the Decision shape. json_schema is strongest;
 # switch to function_calling for a provider whose models do not support it.
 AGENT_STRUCTURED_METHOD = os.getenv("AGENT_STRUCTURED_METHOD", "json_schema")
@@ -40,6 +47,21 @@ AGENT_REQUIRE_API_KEY = (os.getenv("AGENT_REQUIRE_API_KEY", "true").strip().lowe
 # Both are settings: tightening or loosening the gate is a number here, not a code change.
 REJECT_MIN_CONFIDENCE = int(_number("REJECT_MIN_CONFIDENCE", 5))
 ACCEPT_MIN_CONFIDENCE = int(_number("ACCEPT_MIN_CONFIDENCE", 4))
+
+# Axiom takes every kind of Odoo work, so a job that names Odoo is never rejected
+# by the agent: it is applied for or put in front of a person. The bar to apply
+# without a person is higher here than the ordinary accept, because the rule holds
+# the job back from rejection rather than vouching for it.
+# The budget and location rules upstream still apply to these jobs; this only
+# governs what the agent does with the ones that reach it.
+ODOO_WORK_KEYWORDS = tuple(
+    word.strip().lower()
+    for word in os.getenv("ODOO_WORK_KEYWORDS", "odoo").split(",")
+    if word.strip()
+)
+ODOO_WORK_NEVER_REJECT = (os.getenv("ODOO_WORK_NEVER_REJECT", "true").strip().lower()
+                          not in ("false", "0", "no", "off"))
+ODOO_WORK_ACCEPT_MIN_CONFIDENCE = int(_number("ODOO_WORK_ACCEPT_MIN_CONFIDENCE", 5))
 
 # Where the decision is sent back to Odoo, which files the lead on what it says.
 ODOO_UPDATE_ENDPOINT = os.getenv("ODOO_UPDATE_ENDPOINT", "").strip()

@@ -11,6 +11,7 @@ from langchain_openai import ChatOpenAI
 
 from app.config import (
     AGENT_EFFORT,
+    AGENT_MAX_OUTPUT_TOKENS,
     AGENT_MAX_RETRIES,
     AGENT_MODEL,
     AGENT_STRUCTURED_METHOD,
@@ -62,11 +63,18 @@ def build_user_message(job: Job, similar: Iterable[PastJob] = ()) -> str:
     return "\n\n".join(parts)
 
 
-def build_llm(model: str = AGENT_MODEL, effort: str = AGENT_EFFORT) -> BaseChatModel:
+def build_llm(
+    model: str = AGENT_MODEL,
+    effort: str = AGENT_EFFORT,
+    max_output_tokens: int = AGENT_MAX_OUTPUT_TOKENS,
+) -> BaseChatModel:
     """The chat model, talking to whichever OpenAI-compatible provider is configured.
 
     It speaks Chat Completions rather than OpenAI's own Responses API, so the same
     code path serves OpenAI, OpenRouter and anything else that matches that shape.
+
+    `max_output_tokens` caps what one call may return. Callers that ask about several
+    jobs at once pass a larger one, since the answer grows with the batch.
     """
     options = {
         "model": model,
@@ -74,6 +82,8 @@ def build_llm(model: str = AGENT_MODEL, effort: str = AGENT_EFFORT) -> BaseChatM
         "max_retries": AGENT_MAX_RETRIES,
         "use_responses_api": False,
     }
+    if max_output_tokens:
+        options["max_tokens"] = max_output_tokens
     if LLM_API_KEY:
         options["api_key"] = LLM_API_KEY
     if LLM_BASE_URL:
@@ -91,12 +101,13 @@ class JobAgent:
         model: str = AGENT_MODEL,
         effort: str = AGENT_EFFORT,
         system_prompt: str | None = None,
+        max_output_tokens: int = AGENT_MAX_OUTPUT_TOKENS,
     ):
         self.model = model
         self.effort = effort
         self.system_prompt = system_prompt or load_system_prompt()
         # Binding the schema makes the model answer in exactly the Decision JSON shape.
-        self.chain = (llm or build_llm(model, effort)).with_structured_output(
+        self.chain = (llm or build_llm(model, effort, max_output_tokens)).with_structured_output(
             Decision, method=AGENT_STRUCTURED_METHOD
         )
 

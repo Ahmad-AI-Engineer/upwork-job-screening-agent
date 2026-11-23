@@ -85,3 +85,15 @@ def test_structured_output_is_bound_once_not_per_job():
 def test_confidence_must_be_1_to_5():
     with pytest.raises(ValueError):
         Decision(decision="accepted", confidence=7, reason="x")
+
+
+def test_the_output_cap_is_sent_to_the_provider():
+    # Nofel asked for a ceiling on what one call may return, so a model that starts
+    # rambling cannot run up the bill.
+    from app.agent import build_llm
+
+    assert build_llm().max_tokens == 1500
+    # The bulk script raises it in step with its batch size.
+    assert build_llm(max_output_tokens=4000).max_tokens == 4000
+    # Zero means "no cap", for a provider that rejects the field.
+    assert build_llm(max_output_tokens=0).max_tokens is None

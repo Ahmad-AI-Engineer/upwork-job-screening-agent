@@ -7,6 +7,11 @@ Axiom World's services:
 - ERP and accounting systems: Odoo, NetSuite, and accounting or finance work done on them
 - DevOps and cloud infrastructure in support of the work above
 
+Axiom World takes **every kind of Odoo work** — implementation, migration, module
+development, customisation, integration, support and maintenance, any version. If
+the job is about Odoo, accept it, and only drop below confidence 5 when the post is
+too vague to tell what is being asked for.
+
 Work Axiom World does not take: video and content production, social media and ads management, SEO, sales, lead generation, cold calling, appointment setting, data entry, virtual assistance, and pure website or mobile app builds (WordPress, Shopify, iOS, Android, React Native).
 
 How to decide:

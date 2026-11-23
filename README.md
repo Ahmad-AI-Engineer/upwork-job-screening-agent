@@ -2,13 +2,40 @@
 
 Decides whether a new Upwork job in the Odoo "New" stage is worth applying to.
 
+The screening pipeline is a **LangGraph** state machine ([app/graph.py](app/graph.py)).
+Each step is a node; the two dashed edges are conditional.
+
 ```
-Odoo cron (job in "New" stage) -> POST /evaluate
-   -> find similar past rejected jobs in Hive Mind (agent memory)
-   -> LLM (LangChain) decides: accepted / rejected + confidence 1-5 + reason
-   -> rejected: lead moves to "Rejected" in Odoo
-      accepted: lead stays in "New" with the confidence score
+__start__ -> recall -> evaluate -.-> gate -.-> report -> __end__
+                               '-> __end__  '-> __end__
+
+recall    find similar past rejected jobs in Hive Mind (agent memory)
+evaluate  the model decides: accepted / rejected + confidence 1-5 + reason
+gate      confidence thresholds pick the Odoo state: accept / maybe / rejected
+report    post the verdict to Odoo's callback
 ```
+
+A job the model could not judge leaves after `evaluate`, and `report` only runs for
+the webhook; the synchronous `/evaluate` endpoint returns the verdict instead.
+Odoo files an `accept` under "To Apply", a `rejected` under "Rejected", and leaves
+a `maybe` in "New" for a person.
+
+### Odoo jobs are never rejected
+
+Axiom takes every kind of Odoo work, so `gate` never returns `rejected` for a job
+post that names Odoo. It returns `accept` when the model said accepted with
+confidence 5, and `maybe` otherwise, which puts the job in front of a person.
+
+The budget and location rules in the poller (`upwork-bd-agent-ui`, rules R1-R21)
+still run on these jobs first and are deliberately left alone: every job is
+filtered on budget and location, and this rule only governs what the agent does
+with the ones that reach it.
+
+Settings: `ODOO_WORK_KEYWORDS` (default `odoo`, comma-separated),
+`ODOO_WORK_ACCEPT_MIN_CONFIDENCE` (default `5`), and `ODOO_WORK_NEVER_REJECT=false`
+to switch the rule off.
+
+Run `python scripts/show_graph.py` to print the graph as a Mermaid diagram.
 
 One-time setup step: the existing rejected jobs are loaded from Odoo into
 Hive Mind, so the agent has past examples to compare against.
@@ -50,8 +77,10 @@ Odoo sends it in the `X-API-Key` header).
 
 ## Changing the LLM provider
 
-The agent talks to the model through LangChain over the Chat Completions API, so
-any OpenAI-compatible provider works without a code change. To move to OpenRouter,
+The `evaluate` node talks to the model through `langchain-openai` over the Chat
+Completions API (LangGraph is built on langchain-core and uses it for the model
+call), so any OpenAI-compatible provider works without a code change. To move to
+OpenRouter,
 put this in `.env`:
 
 ```bash

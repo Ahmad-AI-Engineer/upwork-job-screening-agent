@@ -40,8 +40,9 @@ REDIRECT_PORT = int(os.getenv("HIVEMIND_REDIRECT_PORT", "8766"))
 REDIRECT_URI = f"http://127.0.0.1:{REDIRECT_PORT}/callback"
 CALLBACK_TIMEOUT_SECONDS = 300
 TOKEN_REFRESH_MARGIN_SECONDS = 300
-# On a server there is no browser: fail with a clear message instead of waiting.
-HEADLESS = os.getenv("HIVEMIND_HEADLESS", "").strip().lower() in ("1", "true", "yes")
+# A browser opens only where a person asked for one, which is scripts/hivemind_check.py.
+# The agent serves many requests, and a sign-in tab per request buries the desktop.
+ALLOW_BROWSER = os.getenv("HIVEMIND_ALLOW_BROWSER", "").strip().lower() in ("1", "true", "yes")
 
 
 class HivemindAuthRequired(RuntimeError):
@@ -156,10 +157,10 @@ def _wait_for_callback() -> _Callback:
 
 
 async def _redirect_handler(auth_url: str) -> None:
-    if HEADLESS:
+    if not ALLOW_BROWSER:
         raise HivemindAuthRequired(
-            f"Hive Mind sign-in needed but HIVEMIND_HEADLESS is set. Token file: {TOKEN_CACHE_PATH}. "
-            "Run scripts/hivemind_check.py on a machine with a browser."
+            f"Hive Mind sign-in needed. Token file: {TOKEN_CACHE_PATH}. "
+            "Run scripts/hivemind_check.py on a machine with a browser to sign in once."
         )
     logger.info("Opening the browser for the Hive Mind (Zoho) sign-in")
     logger.info("If it does not open, visit: %s", auth_url)

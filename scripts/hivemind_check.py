@@ -9,10 +9,14 @@ from __future__ import annotations
 import asyncio
 import json
 import logging
+import os
 import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
+
+# A person is running this and is waiting to sign in, so here the browser may open.
+os.environ["HIVEMIND_ALLOW_BROWSER"] = "1"
 
 from app.hivemind import hivemind_session  # noqa: E402
 

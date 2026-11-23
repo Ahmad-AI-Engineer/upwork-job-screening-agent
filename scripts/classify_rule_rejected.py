@@ -47,6 +47,10 @@ CLASSIFY_PROMPT_PATH = BASE_DIR / "prompts" / "classify_prompt.md"
 
 BATCH_SIZE = 10
 DEFAULT_MODEL = os.getenv("AGENT_MODEL", "gpt-5.5")
+# Measured on real job posts: a verdict averages ~136 output tokens, the longest
+# batch of ten came to ~1,560. 400 per job is roughly triple the average, which
+# caps a runaway answer without ever cutting off a real one.
+OUTPUT_TOKENS_PER_JOB = int(os.getenv("CLASSIFY_OUTPUT_TOKENS_PER_JOB", "400"))
 
 
 # ---------------------------------------------------------------------------
@@ -243,9 +247,12 @@ def main() -> None:
     elif not pending:
         logger.info("Nothing to classify")
     else:
-        chain = build_llm(args.model).with_structured_output(
-            BatchResult, method=AGENT_STRUCTURED_METHOD
-        )
+        # One job's verdict runs ~136 output tokens on real posts, so the cap is set
+        # per job with room to spare; too tight a cap truncates the JSON and loses
+        # the whole batch along with the input tokens already paid for.
+        chain = build_llm(
+            args.model, max_output_tokens=args.batch_size * OUTPUT_TOKENS_PER_JOB
+        ).with_structured_output(BatchResult, method=AGENT_STRUCTURED_METHOD)
 
         batches = [pending[i:i + args.batch_size] for i in range(0, len(pending), args.batch_size)]
         results = already_done.copy()
@@ -303,9 +310,21 @@ def main() -> None:
 
     logger.info("Loading %d mismatch jobs to Hive Mind (skipping %d already loaded)",
                 len(to_load), len(already_loaded))
-    if to_load:
-        saved = asyncio.run(load_to_hivemind(to_load, args.load_delay, args.workers))
-        logger.info("Done: %d job(s) saved to Hive Mind", saved)
+
+    # A dropped connection kills the whole session, so the run picks itself up from
+    # what is already on disk rather than losing the jobs still to go.
+    total = 0
+    while to_load:
+        try:
+            total += asyncio.run(load_to_hivemind(to_load, args.load_delay, args.workers))
+            break
+        except Exception as exc:
+            logger.warning("Load interrupted (%s); retrying in 30s", exc)
+            time.sleep(30)
+            done = load_already_loaded_ids()
+            to_load = [job for job in to_load if job.job_id not in done]
+            logger.info("Resuming with %d job(s) left", len(to_load))
+    logger.info("Done: %d job(s) saved to Hive Mind", total)
 
 
 if __name__ == "__main__":

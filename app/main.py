@@ -14,10 +14,11 @@ from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Re
 
 from app.agent import AgentError, JobAgent
 from app.config import AGENT_REQUIRE_API_KEY
+from app.graph import run as run_graph
 from app.intake import capture, read_jobs
 from app.memory import HivemindMemory, Memory
 from app.models import Decision, Job
-from app.odoo import OdooCallbackError, OdooDecision, send_evaluation, to_odoo_decision
+from app.odoo import OdooDecision
 
 logger = logging.getLogger("api")
 
@@ -67,17 +68,6 @@ def health() -> dict:
     return {"status": "ok"}
 
 
-def decide(job: Job, agent: JobAgent, memory: Memory) -> tuple[Decision, int]:
-    try:
-        similar = memory.find_similar(job)
-    except Exception:
-        # A memory outage should not stop decisions; the agent decides without examples.
-        logger.warning("Job %s: Hive Mind lookup failed; deciding without past jobs", job.job_id,
-                       exc_info=True)
-        similar = []
-    return agent.evaluate(job, similar), len(similar)
-
-
 def decide_and_report(job: Job, agent: JobAgent, memory: Memory) -> None:
     """Judge one job and hand the verdict to Odoo, after the response has gone out.
 
@@ -85,14 +75,10 @@ def decide_and_report(job: Job, agent: JobAgent, memory: Memory) -> None:
     the lead simply stays in "New" for a person, which is the safe resting place.
     """
     try:
-        decision, _ = decide(job, agent, memory)
-    except AgentError as exc:
-        logger.error("Job %s: %s", job.job_id, exc)
-        return
-    try:
-        send_evaluation(job.job_id, decision)
-    except OdooCallbackError as exc:
-        logger.error("Job %s: %s", job.job_id, exc)
+        run_graph(job, agent, memory, report=True)
+    except AgentError:
+        # Already logged by the graph's evaluate node.
+        pass
 
 
 # A plain (non-async) handler: FastAPI runs it in a worker thread, so the slow
@@ -107,16 +93,15 @@ def evaluate(
         raise HTTPException(status_code=422, detail="title must not be empty")
 
     try:
-        decision, used = decide(job, agent, memory)
+        state = run_graph(job, agent, memory)
     except AgentError as exc:
-        logger.error("Job %s: %s", job.job_id, exc)
         raise HTTPException(status_code=502, detail=str(exc)) from exc
 
     return EvaluateResponse(
         job_id=job.job_id,
-        similar_jobs_used=used,
-        ai_decision=to_odoo_decision(decision),
-        **decision.model_dump(),
+        similar_jobs_used=len(state["similar"]),
+        ai_decision=state["ai_decision"],
+        **state["decision"].model_dump(),
     )
 
 
