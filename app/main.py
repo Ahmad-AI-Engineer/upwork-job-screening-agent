@@ -113,6 +113,13 @@ def decide_batch(jobs: list[Job], agent: JobAgent, memory: Memory) -> None:
 # Odoo dispatches a batch of new jobs here and does not wait: ten jobs take minutes
 # to judge, far longer than a webhook should be held open, so each verdict goes back
 # on Odoo's own callback endpoint as it is ready.
+#
+# /webhook answers the same, because Odoo's cron was found posting there and a 404
+# loses the delivery. This file already accepts whatever shape the other side sends
+# (see app/intake.py); accepting its path costs nothing and is one fewer thing for
+# two teams to keep in step.
+@app.post("/webhook", status_code=202, dependencies=[Depends(require_api_key)],
+          include_in_schema=False)
 @app.post("/webhook/job", status_code=202, dependencies=[Depends(require_api_key)])
 async def webhook_job(
     request: Request,

@@ -194,6 +194,9 @@ def build_oauth_provider() -> OAuthClientProvider:
 @asynccontextmanager
 async def hivemind_session():
     """An initialized MCP session with Hive Mind."""
+    # The SDK's own defaults are already 30s to connect and 300s to read, which is
+    # more patient than anything worth setting here; a connect timeout to
+    # hivemind-mcp.axm.app is this network, not this setting.
     http_client = create_mcp_http_client(auth=build_oauth_provider())
     async with http_client:
         async with streamable_http_client(HIVEMIND_MCP_URL, http_client=http_client) as (read, write):
