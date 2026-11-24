@@ -137,14 +137,18 @@ async def webhook_job(
     # request is unusable.
     path = capture(body)
     saved = path.name if path else "nothing (capture failed)"
-    jobs, unreadable = read_jobs(body)
-    logger.info("Webhook: %d job(s) read, %d unreadable, saved %s", len(jobs), unreadable, saved)
+    jobs, unreadable, skipped = read_jobs(body)
+    logger.info("Webhook: %d job(s) read, %d unreadable, %d from the other Odoo, saved %s",
+                len(jobs), unreadable, skipped, saved)
 
-    if not jobs:
+    # A request that was only the other instance's jobs was understood, not refused:
+    # answering 422 would have its cron retry work we mean to ignore.
+    if not jobs and not skipped:
         raise HTTPException(
             status_code=422,
             detail=f"No jobs could be read from the request (saved as {saved})",
         )
 
     background.add_task(decide_batch, jobs, agent, memory)
-    return {"status": "accepted", "jobs_accepted": len(jobs), "jobs_unreadable": unreadable}
+    return {"status": "accepted", "jobs_accepted": len(jobs),
+            "jobs_unreadable": unreadable, "jobs_skipped": skipped}

@@ -12,7 +12,7 @@ import logging
 from datetime import datetime
 from pathlib import Path
 
-from app.config import BASE_DIR
+from app.config import BASE_DIR, ODOO_MIN_LEAD_ID
 from app.models import Job
 
 logger = logging.getLogger("intake")
@@ -22,6 +22,8 @@ CAPTURE_DIR = BASE_DIR / "data" / "incoming"
 # The wrapper the list of jobs may sit under, and the per-job field names.
 BATCH_KEYS = ("jobs", "data", "results", "records", "leads", "items")
 ID_KEYS = ("upwork_job_id", "job_id", "lead_id", "id")
+# Which Odoo instance a job came from is only visible in its lead id.
+LEAD_ID_KEYS = ("lead_id", "id")
 TITLE_KEYS = ("title", "name", "job_title")
 DESCRIPTION_KEYS = ("description", "job_description", "snippet", "desc")
 
@@ -78,8 +80,37 @@ def to_job(row: dict) -> Job | None:
     return Job(job_id=job_id, title=title, description=description)
 
 
-def read_jobs(body: object) -> tuple[list[Job], int]:
-    """Return the jobs we could read, and how many rows we could not."""
+def lead_id(row: dict) -> int | None:
+    """The Odoo lead this job belongs to, when the row names one."""
+    for key in LEAD_ID_KEYS:
+        value = row.get(key)
+        if value in (None, "", []):
+            continue
+        try:
+            return int(str(value).strip())
+        except ValueError:
+            continue
+    return None
+
+
+def is_wanted(row: dict) -> bool:
+    """Whether this job came from the Odoo instance we answer to.
+
+    Both instances post here, and a verdict can only go back to one of them. A row
+    without a lead id is let through: silence is not evidence it came from the other
+    one, and judging a job needlessly is cheaper than dropping one that mattered.
+    """
+    if not ODOO_MIN_LEAD_ID:
+        return True
+    found = lead_id(row)
+    return found is None or found >= ODOO_MIN_LEAD_ID
+
+
+def read_jobs(body: object) -> tuple[list[Job], int, int]:
+    """Return the jobs to judge, how many rows could not be read, and how many
+    belong to the other Odoo instance."""
     rows = batch_rows(body)
-    jobs = [job for job in (to_job(row) for row in rows) if job]
-    return jobs, len(rows) - len(jobs)
+    wanted = [row for row in rows if is_wanted(row)]
+    skipped = len(rows) - len(wanted)
+    jobs = [job for job in (to_job(row) for row in wanted) if job]
+    return jobs, len(wanted) - len(jobs), skipped

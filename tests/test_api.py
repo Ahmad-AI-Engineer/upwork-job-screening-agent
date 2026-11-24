@@ -135,7 +135,7 @@ def test_webhook_answers_before_the_decisions_are_made(client, captured, monkeyp
     response = client.post("/webhook/job", json=BATCH, headers={"X-API-Key": KEY})
 
     assert response.status_code == 202
-    assert response.json() == {"status": "accepted", "jobs_accepted": 2, "jobs_unreadable": 0}
+    assert response.json() == {"status": "accepted", "jobs_accepted": 2, "jobs_unreadable": 0, "jobs_skipped": 0}
     # TestClient runs background work once the response is out: one callback per job.
     assert sent == ["~01a", "~01b"]
 
@@ -147,7 +147,7 @@ def test_webhook_reports_rows_it_could_not_read(client, captured, monkeypatch):
 
     response = client.post("/webhook/job", json=body, headers={"X-API-Key": KEY})
 
-    assert response.json() == {"status": "accepted", "jobs_accepted": 1, "jobs_unreadable": 1}
+    assert response.json() == {"status": "accepted", "jobs_accepted": 1, "jobs_unreadable": 1, "jobs_skipped": 0}
 
 
 def test_webhook_needs_a_key(client):

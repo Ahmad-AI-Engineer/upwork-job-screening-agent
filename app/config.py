@@ -73,6 +73,17 @@ ODOO_JOB_ID_FIELD = os.getenv("ODOO_JOB_ID_FIELD", "upwork_job_id").strip()
 # route. Naming the database in this header is how it is told. Left empty for an Odoo
 # that serves one database or picks it from the host.
 ODOO_DATABASE = os.getenv("ODOO_DATABASE", "").strip()
+
+# Two Odoo instances post to this service at once, and a verdict can only go back to
+# one of them, so jobs from the other are judged and then thrown away. Nothing in the
+# payload says which instance sent it -- the two are field-for-field identical -- and
+# the only thing that separates them is that their lead ids run in different ranges.
+# A job whose lead id falls below this is skipped before it costs anything.
+#
+# This is a stopgap and it will stop working: the lower instance is catching up, and
+# once it passes this number both will be let through again. A "source" field in the
+# payload would settle it properly. 0 accepts everything.
+ODOO_MIN_LEAD_ID = int(_number("ODOO_MIN_LEAD_ID", 0))
 ODOO_TIMEOUT = _number("ODOO_TIMEOUT", 30)
 ODOO_MAX_RETRIES = int(_number("ODOO_MAX_RETRIES", 3))
 ODOO_RETRY_DELAY = _number("ODOO_RETRY_DELAY", 2)
