@@ -49,3 +49,14 @@ def test_capture_writes_the_raw_body(tmp_path):
     body = {"jobs": [{"upwork_job_id": "~01a", "title": "Data Engineer"}]}
     path = capture(body, tmp_path)
     assert json.loads(path.read_text(encoding="utf-8")) == body
+
+
+def test_a_capture_that_cannot_be_written_does_not_cost_the_delivery(tmp_path, caplog):
+    # The container runs as a non-root user, so this is a real failure mode: it must
+    # degrade to a log line, not a 500 on every webhook request.
+    from app.intake import capture
+
+    blocked = tmp_path / "file-not-a-dir"
+    blocked.write_text("x")
+
+    assert capture({"jobs": []}, blocked / "incoming") is None

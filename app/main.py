@@ -126,14 +126,17 @@ async def webhook_job(
         raise HTTPException(status_code=422, detail="Body must be JSON") from exc
 
     # Written down before anything else, so a shape we cannot read is still in hand.
+    # It is only a debugging aid, so None here means the write failed, not that the
+    # request is unusable.
     path = capture(body)
+    saved = path.name if path else "nothing (capture failed)"
     jobs, unreadable = read_jobs(body)
-    logger.info("Webhook: %d job(s) read, %d unreadable, saved %s", len(jobs), unreadable, path.name)
+    logger.info("Webhook: %d job(s) read, %d unreadable, saved %s", len(jobs), unreadable, saved)
 
     if not jobs:
         raise HTTPException(
             status_code=422,
-            detail=f"No jobs could be read from the request (saved as {path.name})",
+            detail=f"No jobs could be read from the request (saved as {saved})",
         )
 
     background.add_task(decide_batch, jobs, agent, memory)

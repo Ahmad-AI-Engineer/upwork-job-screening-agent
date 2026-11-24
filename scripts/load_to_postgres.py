@@ -48,14 +48,16 @@ ON CONFLICT (job_id) DO UPDATE SET
     loaded_to_hivemind = EXCLUDED.loaded_to_hivemind
 """
 
+# A job is classified once and then skipped on later runs, so a row that is already
+# here holds the verdict of whichever model produced it, which is not necessarily the
+# one running now: the 19,443 classifications were made by two models months apart.
+# Overwriting `model` would relabel the older half and mislead anyone reading the
+# review view, so an existing row keeps the model, the reason and the verdict it was
+# stored with. Re-classifying a job on purpose means clearing its row first.
 UPSERT_CLASSIFICATION = """
 INSERT INTO classifications (job_id, classification, reason, model)
 VALUES (%s, %s, %s, %s)
-ON CONFLICT (job_id) DO UPDATE SET
-    classification = EXCLUDED.classification,
-    reason = EXCLUDED.reason,
-    model = EXCLUDED.model,
-    classified_at = now()
+ON CONFLICT (job_id) DO NOTHING
 """
 
 

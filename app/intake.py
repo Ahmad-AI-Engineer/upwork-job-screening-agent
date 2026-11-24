@@ -26,12 +26,22 @@ TITLE_KEYS = ("title", "name", "job_title")
 DESCRIPTION_KEYS = ("description", "job_description", "snippet", "desc")
 
 
-def capture(body: object, directory: Path = CAPTURE_DIR) -> Path:
-    """Keep the raw request, so the real shape can be read off disk."""
-    directory.mkdir(parents=True, exist_ok=True)
-    path = directory / f"{datetime.now():%Y%m%d-%H%M%S-%f}.json"
-    path.write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
-    return path
+def capture(body: object, directory: Path = CAPTURE_DIR) -> Path | None:
+    """Keep the raw request, so the real shape can be read off disk.
+
+    This is a debugging aid, not part of the decision, so a disk that cannot be
+    written to must not cost us the delivery: the failure is logged and the request
+    goes on being judged. Returns None when nothing was written.
+    """
+    try:
+        directory.mkdir(parents=True, exist_ok=True)
+        path = directory / f"{datetime.now():%Y%m%d-%H%M%S-%f}.json"
+        path.write_text(json.dumps(body, indent=2, ensure_ascii=False), encoding="utf-8")
+        return path
+    except OSError:
+        logger.warning("Could not write the raw request to %s; judging it anyway",
+                       directory, exc_info=True)
+        return None
 
 
 def _first(row: dict, keys: tuple[str, ...]) -> str:
