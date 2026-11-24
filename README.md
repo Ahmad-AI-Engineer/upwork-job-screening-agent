@@ -282,6 +282,37 @@ Both thresholds are settings in `.env`.
 If the agent fails or Odoo cannot be reached after `ODOO_MAX_RETRIES`, nothing is
 sent and the lead stays in New, which is the safe resting place.
 
+### Shadow mode: judge everything, move nothing
+
+`ODOO_SHADOW_MODE=true` leaves **every** lead in New. The agent still does all of its
+work — the same memory lookup, the same decision, the same confidence and reason —
+but nothing it says moves a lead.
+
+```json
+{"upwork_job_id": "2125141293865157299", "ai_decision": "maybe",
+ "ai_confidence": 5, "ai_reason": "Odoo 17 custom module development, a core service.",
+ "ai_shadow_decision": "accept"}
+```
+
+`ai_decision` is the field Odoo files the lead on, so it carries the one value that
+moves nothing. The verdict the agent actually reached goes in `ODOO_SHADOW_FIELD`
+beside it.
+
+This exists to watch the BD team rather than replace them. They move leads to "To
+Apply" and "Rejected" themselves; the agent's opinion sits next to each lead without
+acting on it; afterwards the two can be compared — which jobs the team applies to,
+which it rejects, and where the agent agreed. An agent that moved the leads would be
+marking its own work.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `ODOO_SHADOW_MODE` | `false` | On: no lead is ever moved |
+| `ODOO_SHADOW_FIELD` | `ai_shadow_decision` | Odoo's field for the agent's own opinion |
+| `ODOO_SHADOW_NEUTRAL` | `maybe` | What `ai_decision` carries instead |
+
+Odoo needs that field to exist, or it arrives and is dropped — and the comparison
+this mode is for cannot be made.
+
 ### Which database the callback reaches
 
 One Odoo host can serve several databases, and it cannot tell from the hostname

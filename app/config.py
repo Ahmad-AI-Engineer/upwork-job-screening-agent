@@ -84,6 +84,24 @@ ODOO_DATABASE = os.getenv("ODOO_DATABASE", "").strip()
 # once it passes this number both will be let through again. A "source" field in the
 # payload would settle it properly. 0 accepts everything.
 ODOO_MIN_LEAD_ID = int(_number("ODOO_MIN_LEAD_ID", 0))
+
+# Shadow mode: judge every job as usual, but leave every lead in New for a person.
+#
+# The point is to watch the BD team. They move leads to "To Apply" or "Rejected"
+# themselves, the agent's verdict is recorded beside them without acting, and the
+# two can then be compared: what the agent would have done against what the team
+# actually did. An agent that moved the leads would be grading its own work.
+#
+# ai_decision is the field Odoo files the lead on, so in this mode it always carries
+# the one value that moves nothing, and the real verdict goes in ODOO_SHADOW_FIELD.
+ODOO_SHADOW_MODE = (os.getenv("ODOO_SHADOW_MODE", "").strip().lower()
+                    in ("1", "true", "yes", "on"))
+# Odoo's field for the agent's own opinion. Waiz is adding it; the name is a setting
+# so agreeing on one is a line in .env rather than a change here.
+ODOO_SHADOW_FIELD = os.getenv("ODOO_SHADOW_FIELD", "ai_shadow_decision").strip()
+# What ai_decision carries while shadow mode is on. "maybe" is what Odoo already
+# understands as "leave it in New for a person".
+ODOO_SHADOW_NEUTRAL = os.getenv("ODOO_SHADOW_NEUTRAL", "maybe").strip()
 ODOO_TIMEOUT = _number("ODOO_TIMEOUT", 30)
 ODOO_MAX_RETRIES = int(_number("ODOO_MAX_RETRIES", 3))
 ODOO_RETRY_DELAY = _number("ODOO_RETRY_DELAY", 2)

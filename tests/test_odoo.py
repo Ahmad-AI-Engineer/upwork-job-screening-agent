@@ -111,3 +111,61 @@ def test_refuses_when_no_endpoint_is_configured(monkeypatch):
     monkeypatch.setattr(odoo, "ODOO_UPDATE_ENDPOINT", "")
     with pytest.raises(OdooCallbackError):
         send_evaluation("~01abc", decision("accepted", 5))
+
+
+# --- shadow mode: judge everything, move nothing -------------------------------
+
+def _shadow(monkeypatch, field="ai_shadow_decision", neutral="maybe"):
+    from app import odoo as mod
+
+    monkeypatch.setattr(mod, "ODOO_SHADOW_MODE", True)
+    monkeypatch.setattr(mod, "ODOO_SHADOW_FIELD", field)
+    monkeypatch.setattr(mod, "ODOO_SHADOW_NEUTRAL", neutral)
+    return mod
+
+
+@pytest.mark.parametrize("verdict, confidence, expected", [
+    ("accepted", 5, "accept"),
+    ("rejected", 5, "rejected"),
+    ("accepted", 2, "maybe"),
+])
+def test_shadow_mode_files_nothing_but_records_the_verdict(
+        monkeypatch, verdict, confidence, expected):
+    mod = _shadow(monkeypatch)
+
+    payload = mod.evaluation_payload("~01a", decision(verdict, confidence))
+
+    # Odoo acts on ai_decision, so it must never carry a verdict that moves a lead.
+    assert payload["ai_decision"] == "maybe"
+    # The real verdict is kept beside it, which is the whole point of the mode.
+    assert payload["ai_shadow_decision"] == expected
+    assert payload["ai_confidence"] == confidence
+    assert payload["ai_reason"]
+
+
+def test_shadow_mode_keeps_the_reason_and_confidence_intact(monkeypatch):
+    # The analysis is worthless if the agent stops explaining itself.
+    mod = _shadow(monkeypatch)
+    d = Decision(decision="rejected", confidence=4, reason="Shopify build, outside our services.")
+
+    payload = mod.evaluation_payload("~01a", d)
+
+    assert payload["ai_reason"] == "Shopify build, outside our services."
+    assert payload["ai_confidence"] == 4
+
+
+def test_the_shadow_field_name_is_a_setting(monkeypatch):
+    # Waiz names the field on his side; agreeing on one is a line in .env.
+    mod = _shadow(monkeypatch, field="x_agent_opinion")
+
+    payload = mod.evaluation_payload("~01a", decision("accepted", 5))
+
+    assert payload["x_agent_opinion"] == "accept"
+    assert "ai_shadow_decision" not in payload
+
+
+def test_without_shadow_mode_the_payload_is_unchanged():
+    payload = evaluation_payload("~01a", decision("accepted", 5))
+
+    assert payload["ai_decision"] == "accept"
+    assert "ai_shadow_decision" not in payload

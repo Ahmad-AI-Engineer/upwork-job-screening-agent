@@ -24,6 +24,9 @@ from app.config import (
     ODOO_JOB_ID_FIELD,
     ODOO_MAX_RETRIES,
     ODOO_RETRY_DELAY,
+    ODOO_SHADOW_FIELD,
+    ODOO_SHADOW_MODE,
+    ODOO_SHADOW_NEUTRAL,
     ODOO_TIMEOUT,
     ODOO_UPDATE_ENDPOINT,
     ODOO_WORK_ACCEPT_MIN_CONFIDENCE,
@@ -89,13 +92,23 @@ def evaluation_payload(
     ai_decision: OdooDecision | None = None,
 ) -> dict:
     """The body Odoo receives. `ai_decision` is the verdict the caller already
-    settled on; without one the ordinary thresholds are applied here."""
-    return {
+    settled on; without one the ordinary thresholds are applied here.
+
+    In shadow mode the verdict still goes, but not in the field Odoo acts on: the
+    lead stays in New for a person, and the agent's opinion rides along in
+    ODOO_SHADOW_FIELD to be compared with what the team does with it.
+    """
+    verdict = ai_decision or to_odoo_decision(decision)
+    payload = {
         ODOO_JOB_ID_FIELD: job_id,
-        "ai_decision": ai_decision or to_odoo_decision(decision),
+        "ai_decision": verdict,
         "ai_confidence": decision.confidence,
         "ai_reason": decision.reason,
     }
+    if ODOO_SHADOW_MODE:
+        payload["ai_decision"] = ODOO_SHADOW_NEUTRAL
+        payload[ODOO_SHADOW_FIELD] = verdict
+    return payload
 
 
 def send_evaluation(
@@ -125,7 +138,13 @@ def send_evaluation(
             try:
                 response = client.post(ODOO_UPDATE_ENDPOINT, json=payload, headers=headers)
                 response.raise_for_status()
-                logger.info("Job %s: sent %s to Odoo", job_id, payload["ai_decision"])
+                # In shadow mode ai_decision is always the neutral value, so the log
+                # says what the agent actually thought as well as what was filed.
+                logger.info(
+                    "Job %s: sent %s to Odoo%s", job_id, payload["ai_decision"],
+                    f" (agent said {payload[ODOO_SHADOW_FIELD]}, lead left in New)"
+                    if ODOO_SHADOW_MODE else "",
+                )
                 return payload
             except Exception as exc:
                 last_error = exc
