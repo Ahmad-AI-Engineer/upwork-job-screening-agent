@@ -75,6 +75,37 @@ copy .env.example .env
 Fill in `.env`: `OPENAI_API_KEY`, and `AGENT_API_KEY` (any long random string;
 Odoo sends it in the `X-API-Key` header).
 
+## Settings
+
+Everything lives in `.env`; the defaults are in [app/config.py](app/config.py) and
+the sections below explain the ones that need explaining.
+
+| Setting | Default | What it does |
+|---|---|---|
+| `AGENT_MODEL` | `gpt-5.5` | Which model decides |
+| `LLM_BASE_URL` | OpenAI | The provider, e.g. `https://openrouter.ai/api/v1` |
+| `LLM_API_KEY` | — | Provider key; `OPENROUTER_API_KEY` or `OPENAI_API_KEY` are used if unset |
+| `AGENT_EFFORT` | `medium` | Reasoning effort; empty for models without it |
+| `AGENT_STRUCTURED_METHOD` | `json_schema` | `function_calling` for a model that cannot follow a schema |
+| `AGENT_MAX_OUTPUT_TOKENS` | `1500` | Ceiling on one call's answer |
+| `AGENT_TIMEOUT` | `120` | Seconds to wait for the model |
+| `AGENT_MAX_RETRIES` | `2` | Retries on a provider error |
+| `AGENT_API_KEY` | — | The key callers send as `X-API-Key` |
+| `AGENT_REQUIRE_API_KEY` | `true` | **Off means the endpoints answer anyone who finds the URL.** Testing only |
+| `ACCEPT_MIN_CONFIDENCE` | `4` | Confidence needed to apply without a person |
+| `REJECT_MIN_CONFIDENCE` | `5` | Confidence needed to reject without a person |
+| `ODOO_WORK_KEYWORDS` | `odoo` | Words that mark a job as Odoo work |
+| `ODOO_WORK_NEVER_REJECT` | `true` | Odoo work is never rejected |
+| `ODOO_WORK_ACCEPT_MIN_CONFIDENCE` | `5` | Confidence needed to apply to Odoo work |
+| `ODOO_UPDATE_ENDPOINT` | — | Where the verdict is posted |
+| `ODOO_DATABASE` | — | `X-Odoo-Database` header; empty for a host that resolves it itself |
+| `ODOO_MIN_LEAD_ID` | `0` | Ignore jobs from the other Odoo instance; `0` accepts all |
+| `ODOO_JOB_ID_FIELD` | `upwork_job_id` | The field Odoo identifies the lead by |
+| `ODOO_API_KEY` | — | Sent to Odoo as `X-API-Key`, if it wants one |
+| `ODOO_TIMEOUT` | `30` | Seconds to wait for the callback |
+| `ODOO_MAX_RETRIES` | `3` | Callback attempts before giving up |
+| `ODOO_RETRY_DELAY` | `2` | Seconds between them, multiplied by the attempt |
+
 ## Changing the LLM provider
 
 The `evaluate` node talks to the model through `langchain-openai` over the Chat
@@ -93,6 +124,23 @@ Two settings matter when the new model is not an OpenAI reasoning model:
 leave `AGENT_EFFORT` empty (it has no reasoning setting to send), and set
 `AGENT_STRUCTURED_METHOD=function_calling` if it cannot follow a JSON schema.
 Run `scripts\try_agent.py` after switching to confirm decisions still look right.
+
+### What a model costs here
+
+`AGENT_MAX_OUTPUT_TOKENS` (1,500) caps what one call may return, so a model that
+starts rambling cannot run up the bill. The figures come from measuring real job
+posts rather than estimating: **273 input and 136 output tokens per job**, which on
+`claude-haiku-5.5` put the whole 19,443-job backlog at **$0.75**. The bulk script
+raises the cap in step with its batch size (`CLASSIFY_OUTPUT_TOKENS_PER_JOB`, 400).
+
+Set the cap too low and the JSON is cut off mid-answer, which fails the call and
+spends the input tokens for nothing — so it sits at roughly triple the measured
+average, not at the average.
+
+Before committing to a model, `scripts\compare_models.py` scores it against the
+classifications already on record and reports the agreement, so the choice rests on
+measured accuracy rather than price alone. `claude-haiku-5.5` agreed 90% of the
+time against `gpt-5.5`, `mistral-nemo` 86%.
 
 ## Run
 
@@ -166,6 +214,16 @@ Response:
 Errors: `401` wrong or missing key, `422` invalid body, `502` the LLM gave no
 usable answer, `503` `AGENT_API_KEY` not set on the server.
 
+`POST /webhook/job` (or `/webhook`) answers straight away and judges afterwards:
+
+```json
+{"status": "accepted", "jobs_accepted": 2, "jobs_unreadable": 0, "jobs_skipped": 1}
+```
+
+`jobs_unreadable` counts rows with no id or no title. `jobs_skipped` counts jobs
+from the other Odoo instance (see **Two Odoo instances** below). A request whose
+rows were all skipped is still `202`: it was understood, not refused.
+
 ## Talking to Odoo
 
 Odoo dispatches each new job to `POST /webhook/job` and does not wait: the LLM call
@@ -223,3 +281,34 @@ Both thresholds are settings in `.env`.
 
 If the agent fails or Odoo cannot be reached after `ODOO_MAX_RETRIES`, nothing is
 sent and the lead stays in New, which is the safe resting place.
+
+### Which database the callback reaches
+
+One Odoo host can serve several databases, and it cannot tell from the hostname
+which one a request is for: it answers `404 No database is selected` before it ever
+looks for the route. `ODOO_DATABASE` names it in the `X-Odoo-Database` header.
+
+Leave it **empty** for a host that resolves the database itself — sending the header
+to one of those breaks it, which is the same `404` from the opposite cause. The two
+Odoo instances we talk to differ on this, so it is worth probing a new endpoint both
+ways before trusting either.
+
+### Two Odoo instances
+
+Staging and a developer's local instance both post here, and a verdict can only go
+back to whichever `ODOO_UPDATE_ENDPOINT` names — so the other instance's jobs are
+judged and then thrown away as `CRM Lead not found`.
+
+Nothing in the payload says where a job came from; the two are field-for-field
+identical. The only thing separating them is that their lead ids run in different
+ranges, so `ODOO_MIN_LEAD_ID` drops anything below the line before it reaches the
+model, and the webhook reports the count as `jobs_skipped`. A row with no lead id is
+still judged — silence is not evidence it came from the other instance.
+
+**Set it to match whichever instance `ODOO_UPDATE_ENDPOINT` points at, and set it to
+`0` when there is only one.** Pointing the callback at one instance while the
+threshold admits the other blocks everything.
+
+This is a stopgap. The lower instance is catching up, and once it passes the
+threshold both are let through again; a `source` field in the payload would settle
+it properly.
