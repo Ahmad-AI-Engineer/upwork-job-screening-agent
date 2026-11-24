@@ -177,6 +177,30 @@ Odoo  ──▶  POST /webhook/job        (202 Accepted, straight away)
 agent ──▶  POST <ODOO_UPDATE_ENDPOINT>   (the verdict, when it is ready)
 ```
 
+`/webhook` is accepted as well, because Odoo's cron posts there.
+
+### Reaching the agent from outside
+
+Odoo needs a public address for it, which `scripts/tunnel.py` provides with
+Cloudflare:
+
+```bash
+.venv\Scripts\python scripts\tunnel.py --port 8000
+```
+
+It holds the tunnel open, writes the address to `data/tunnel_url.txt`, and starts a
+new one if the tunnel drops. Two things are worth knowing. Cloudflare hands out a
+**new URL every time**, so Odoo's configuration has to be updated whenever this
+restarts — read the file, do not assume the old one. And registration goes through
+`api.trycloudflare.com`, which from this network answers in about six seconds while
+cloudflared waits five, so most attempts fail and the script simply keeps trying;
+several failures in the log before one succeeds are normal, not a fault.
+
+A **named** tunnel would avoid both problems — a fixed hostname and no retrying,
+since it registers against `api.cloudflare.com`, which answers in well under a
+second from here. It needs a domain served by Cloudflare's nameservers, which none
+of ours are.
+
 The callback body carries the three fields Odoo fills in on the lead:
 
 ```json
