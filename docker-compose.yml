@@ -30,6 +30,10 @@ services:
     volumes:
       # Hive Mind tokens: signed in once on a machine with a browser, refreshed here.
       - ./.secrets:/app/.secrets
+      # The raw request bodies. They live here and not inside the container because
+      # the point of keeping them is to read a payload we failed to parse -- which a
+      # rebuild would otherwise throw away, exactly when a parser fix is being worked on.
+      - ./data/incoming:/app/data/incoming
     restart: unless-stopped
     healthcheck:
       test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://localhost:8000/health')"]

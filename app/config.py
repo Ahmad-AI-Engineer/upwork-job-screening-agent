@@ -68,6 +68,11 @@ ODOO_UPDATE_ENDPOINT = os.getenv("ODOO_UPDATE_ENDPOINT", "").strip()
 ODOO_API_KEY = os.getenv("ODOO_API_KEY", "").strip()
 # Odoo identifies the lead by one of these; the name is still to be confirmed with Waiz.
 ODOO_JOB_ID_FIELD = os.getenv("ODOO_JOB_ID_FIELD", "upwork_job_id").strip()
+# An Odoo serving several databases cannot tell from the hostname which one a request
+# is for, and answers 404 "No database is selected" before it ever looks for the
+# route. Naming the database in this header is how it is told. Left empty for an Odoo
+# that serves one database or picks it from the host.
+ODOO_DATABASE = os.getenv("ODOO_DATABASE", "").strip()
 ODOO_TIMEOUT = _number("ODOO_TIMEOUT", 30)
 ODOO_MAX_RETRIES = int(_number("ODOO_MAX_RETRIES", 3))
 ODOO_RETRY_DELAY = _number("ODOO_RETRY_DELAY", 2)

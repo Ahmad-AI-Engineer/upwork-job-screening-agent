@@ -20,6 +20,7 @@ import httpx
 from app.config import (
     ACCEPT_MIN_CONFIDENCE,
     ODOO_API_KEY,
+    ODOO_DATABASE,
     ODOO_JOB_ID_FIELD,
     ODOO_MAX_RETRIES,
     ODOO_RETRY_DELAY,
@@ -113,6 +114,8 @@ def send_evaluation(
 
     payload = evaluation_payload(job_id, decision, ai_decision)
     headers = {"X-API-Key": ODOO_API_KEY} if ODOO_API_KEY else {}
+    if ODOO_DATABASE:
+        headers["X-Odoo-Database"] = ODOO_DATABASE
     owned = client is None
     client = client or httpx.Client(timeout=ODOO_TIMEOUT)
 
