@@ -1,4 +1,15 @@
 import json
+import pytest
+
+from app import intake
+
+
+@pytest.fixture(autouse=True)
+def ship_default_threshold(monkeypatch):
+    """Test the shipped default, whatever a developer happens to have in .env."""
+    monkeypatch.setattr(intake, "ODOO_MIN_LEAD_ID", 0)
+
+
 
 from app.intake import capture, read_jobs
 
