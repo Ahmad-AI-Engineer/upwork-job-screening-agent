@@ -103,3 +103,88 @@ class HivemindMemory:
         async with hivemind_session() as session:
             result = await session.call_tool("recall", recall_arguments(job))
         return parse_recall(tool_payload(result), limit)
+
+
+class PostgresMemory:
+    """The standby memory: the same past rejections, read from Postgres.
+
+    Hive Mind is the agent's memory; this is a copy of what was loaded into it, kept
+    in the database the review table already uses. It answers only when Hive Mind
+    cannot, and it searches the same set of jobs -- `loaded_to_hivemind` -- so a
+    fallback lookup sees what a normal one would have.
+
+    The ranking is Postgres' own full-text search over the title and description,
+    which is cruder than Hive Mind's. That is the point: a rough answer from the
+    right 11,198 jobs beats deciding with nothing.
+    """
+
+    def __init__(self, dsn: str, timeout: float = 10.0):
+        self._dsn = dsn
+        self._timeout = timeout
+
+    SEARCH = """
+        WITH q AS (
+            SELECT replace(plainto_tsquery('english', %(query)s)::text, '&', '|')::tsquery AS tsq
+        )
+        SELECT j.job_id, j.title, j.description, c.reason
+        FROM rejected_jobs j
+        JOIN classifications c USING (job_id), q
+        WHERE j.loaded_to_hivemind
+          AND to_tsvector('english', j.title || ' ' || j.description) @@ q.tsq
+        ORDER BY ts_rank(
+            to_tsvector('english', j.title || ' ' || j.description), q.tsq
+        ) DESC
+        LIMIT %(limit)s
+    """
+
+    def find_similar(self, job: Job, limit: int = 3) -> list[PastJob]:
+        import psycopg  # imported here so the agent runs without psycopg installed
+
+        query = f"{job.title} {job.description}".strip()
+        if not query:
+            return []
+
+        with psycopg.connect(self._dsn, connect_timeout=self._timeout) as conn:
+            with conn.cursor() as cur:
+                cur.execute(self.SEARCH, {"query": query, "limit": limit})
+                rows = cur.fetchall()
+
+        return [
+            PastJob(job_id=job_id, title=title, description=description or "",
+                    decision="rejected", reason=reason or "")
+            for job_id, title, description, reason in rows
+        ]
+
+
+class FallbackMemory:
+    """Hive Mind, with the standby behind it.
+
+    Every lookup tries Hive Mind first, so recovery needs no switching logic: the
+    moment it answers again, it is being used again.
+
+    A fallback lookup is logged at ERROR, not INFO. Running on the standby is not a
+    normal state -- the agent is reasoning from a rougher search and nobody would
+    otherwise notice, because the jobs keep being judged either way.
+    """
+
+    def __init__(self, primary: Memory, standby: Memory | None):
+        self._primary = primary
+        self._standby = standby
+
+    def find_similar(self, job: Job, limit: int = 3) -> list[PastJob]:
+        try:
+            return list(self._primary.find_similar(job, limit))
+        except Exception as exc:
+            if self._standby is None:
+                raise
+
+            logger.error(
+                "Hive Mind unreachable (%s); job %s is being judged from the Postgres "
+                "standby, which ranks more crudely", exc, job.job_id,
+            )
+
+        try:
+            return list(self._standby.find_similar(job, limit))
+        except Exception as exc:
+            logger.error("Standby memory failed as well for job %s: %s", job.job_id, exc)
+            raise

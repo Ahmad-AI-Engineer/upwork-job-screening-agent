@@ -106,6 +106,25 @@ ODOO_TIMEOUT = _number("ODOO_TIMEOUT", 30)
 ODOO_MAX_RETRIES = int(_number("ODOO_MAX_RETRIES", 3))
 ODOO_RETRY_DELAY = _number("ODOO_RETRY_DELAY", 2)
 
+DATABASE_URL = os.getenv("DATABASE_URL", "").strip()
+POSTGRES_USER = os.getenv("POSTGRES_USER", "upwork").strip()
+POSTGRES_DB = os.getenv("POSTGRES_DB", "upwork").strip()
+POSTGRES_HOST = os.getenv("POSTGRES_HOST", "127.0.0.1").strip()
+POSTGRES_PORT = os.getenv("POSTGRES_PORT", "5432").strip()
+POSTGRES_PASSWORD = os.getenv("POSTGRES_PASSWORD", "").strip()
+MEMORY_FALLBACK_TIMEOUT = _number("MEMORY_FALLBACK_TIMEOUT", 10)
+
+
+def database_url() -> str | None:
+    """Where the standby memory lives, or None when it is not configured."""
+    if DATABASE_URL:
+        return DATABASE_URL
+    if not POSTGRES_PASSWORD:
+        return None
+    return (f"postgresql://{POSTGRES_USER}:{POSTGRES_PASSWORD}"
+            f"@{POSTGRES_HOST}:{POSTGRES_PORT}/{POSTGRES_DB}")
+
+
 SYSTEM_PROMPT_PATH = Path(os.getenv("SYSTEM_PROMPT_PATH", BASE_DIR / "prompts" / "system_prompt.md"))
 
 

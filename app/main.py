@@ -13,10 +13,10 @@ from typing import Annotated
 from fastapi import BackgroundTasks, Depends, FastAPI, Header, HTTPException, Request
 
 from app.agent import AgentError, JobAgent
-from app.config import AGENT_REQUIRE_API_KEY
+from app.config import AGENT_REQUIRE_API_KEY, MEMORY_FALLBACK_TIMEOUT, database_url
 from app.graph import run as run_graph
 from app.intake import capture, read_jobs
-from app.memory import HivemindMemory, Memory
+from app.memory import FallbackMemory, HivemindMemory, Memory, PostgresMemory
 from app.models import Decision, Job
 from app.odoo import OdooDecision
 
@@ -49,7 +49,20 @@ def get_agent() -> JobAgent:
 
 @lru_cache
 def get_memory() -> Memory:
-    return HivemindMemory()
+    """Hive Mind, with Postgres standing by if it cannot be reached.
+
+    Without a database configured this is Hive Mind alone, exactly as before.
+    """
+    dsn = database_url()
+    if not dsn:
+        logger.warning(
+            "No database configured: if Hive Mind goes down, jobs will be judged "
+            "with no past examples at all"
+        )
+        return HivemindMemory()
+    return FallbackMemory(
+        HivemindMemory(), PostgresMemory(dsn, timeout=MEMORY_FALLBACK_TIMEOUT)
+    )
 
 
 def require_api_key(x_api_key: Annotated[str | None, Header()] = None) -> None:
