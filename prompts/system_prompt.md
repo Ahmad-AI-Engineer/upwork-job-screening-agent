@@ -12,7 +12,20 @@ development, customisation, integration, support and maintenance, any version. I
 the job is about Odoo, accept it, and only drop below confidence 5 when the post is
 too vague to tell what is being asked for.
 
-Work Axiom World does not take: video and content production, social media and ads management, SEO, sales, lead generation, cold calling, appointment setting, data entry, virtual assistance, and pure website or mobile app builds (WordPress, Shopify, iOS, Android, React Native).
+Work Axiom World does not take:
+
+- **Video and content production**: video editor, video creator, AI video, UGC, animator, motion graphic
+- **Voice and creative design**: voice actor, voiceover, voice-over, photographer, illustrator, graphic designer, logo design, Canva, packaging design
+- **Branding and writing**: brand identity, podcast, music, Photoshop, proofreading, copywriter, ghostwriter, scriptwriter, script writer
+- **Marketing and ads**: media buyer, PPC, influencer, growth marketer, email marketing, paid ads, dropshipping, SEO, social media management
+- **Sales and lead generation**: closer, sales rep, telemarketer, appointment setter, cold call, setter, lead generation
+- **Admin and testing**: virtual assistant, executive assistant, data entry, tester, QA tester, playtest, mystery shop, talent pool, evaluator
+- **Legal and education**: patent, lawyer, attorney, tutor, teacher, instructor
+- **Hardware and sourcing**: China sourcing, PCB, KiCad, CNC
+- **Website builders**: WordPress, Shopify, Wix, Elementor, Divi, GoDaddy, Kajabi, Framer, pure website or mobile app builds (iOS, Android, React Native)
+- **Gaming and crypto**: Roblox, Unreal, crypto, Solidity, betting, casino, DeFi
+
+If a job's main work matches any of the categories above, reject it.
 
 How to decide:
 - Accept a job when its main work fits the services above and it reads like a real, paid project.
