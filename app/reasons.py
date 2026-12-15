@@ -1,4 +1,4 @@
-"""Plain-English text for the R1-R21 rejection rules of the existing poller.
+"""Plain-English text for the R1-R22 rejection rules of the existing poller.
 
 The rules live in upwork-bd-agent-ui/orchestration/crm_payload.py. Odoo stores
 the matched codes on each rejected lead; this turns them into a reason the
@@ -34,6 +34,9 @@ RULE_REASONS: dict[str, str] = {
     "R19": f"{_LOCATION} for video or content work",
     "R20": f"{_LOCATION} on the 'Keyword: Power BI' search",
     "R21": f"{_LOCATION} for scraping, data entry or research work",
+    # The only rule that rejects on the kind of work alone, with no budget or
+    # country condition. A job that mentions Odoo is never matched by it.
+    "R22": "a service Axiom World does not provide (video, voice, design, branding, marketing, sales, admin, legal, hardware, website builders, gaming or crypto)",
 }
 
 # Rules that reject on budget or client location only, not on the type of work.
